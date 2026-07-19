@@ -1,0 +1,20 @@
+[project]
+name = "crewai-research-pipeline"
+version = "0.1.0"
+description = "Hierarchical CrewAI research crew (Researcher/Analyst/Editor + manager) on Bedrock Claude, scheduled on AWS Lambda, delivering to Discord."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "boto3>=1.35",
+    "crewai>=0.100.0",
+    "requests>=2.32",
+]
+
+# src/ layout: keeps the importable package isolated from repo-root cruft
+# (terraform/, .github/) so the Lambda zip only ever contains real code.
+[tool.hatch.build.targets.wheel]
+packages = ["src/research_pipeline"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

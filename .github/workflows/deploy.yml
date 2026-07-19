@@ -1,0 +1,60 @@
+# Build the Lambda container, push to ECR, and update the function — all via
+# GitHub OIDC (no stored AWS keys). Terraform provisions the infra; this
+# workflow ships new code onto it.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "Dockerfile"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch: {} # allow manual redeploys
+
+# OIDC requires id-token: write. contents: read to checkout.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  PROJECT: crewai-research-pipeline
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Assume the Terraform-provisioned deploy role via OIDC. The role ARN is
+      # stored as a repo *variable* (not a secret — it's not sensitive).
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          # Tag with the commit SHA for traceability + 'latest' for the Lambda.
+          IMAGE="$REGISTRY/$PROJECT"
+          docker build -t "$IMAGE:${GITHUB_SHA}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${GITHUB_SHA}"
+          docker push "$IMAGE:latest"
+          echo "IMAGE_URI=$IMAGE:${GITHUB_SHA}" >> "$GITHUB_ENV"
+
+      - name: Update Lambda to new image
+        run: |
+          aws lambda update-function-code \
+            --function-name "$PROJECT" \
+            --image-uri "$IMAGE_URI" \
+            --publish
